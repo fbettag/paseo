@@ -261,7 +261,7 @@ function WorkspaceSelectionCheckbox({
   );
 }
 
-function WorkspaceStatusIndicator({
+export function WorkspaceStatusIndicator({
   bucket,
   workspaceKind,
   loading = false,

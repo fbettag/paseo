@@ -52,6 +52,7 @@ interface CreateDirectoryWorkspaceContext {
   background?: boolean;
   callerWorkspaceId?: string;
   inheritWorktreeProject?: boolean;
+  scheduleId?: string;
 }
 
 export interface CreateWorktreeWorkspaceInput {
@@ -70,6 +71,7 @@ export interface CreateWorktreeWorkspaceInput {
   untrustedSource?: UntrustedWorkspaceSource;
   background?: boolean;
   callerWorkspaceId?: string;
+  scheduleId?: string;
 }
 
 export interface WorkspaceProvisioningService {
@@ -305,6 +307,7 @@ export function createWorkspaceProvisioningService(deps: {
         worktreeManagerPluginId: baseMetadata?.worktreeManagerPluginId ?? null,
         title: title?.trim() || null,
         metadata: context?.metadata,
+        scheduleId: context?.scheduleId,
         ...(inheritedUntrustedSource ? { untrustedSource: inheritedUntrustedSource } : {}),
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -348,6 +351,7 @@ export function createWorkspaceProvisioningService(deps: {
       worktreeManagerPluginId: input.worktreeManagerPluginId ?? null,
       title: input.title,
       metadata: input.metadata,
+      scheduleId: input.scheduleId,
       createdAt: timestamp,
       updatedAt: timestamp,
       ...(input.untrustedSource ? { untrustedSource: input.untrustedSource } : {}),
