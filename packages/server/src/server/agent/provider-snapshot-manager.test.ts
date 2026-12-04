@@ -4223,6 +4223,116 @@ describe("plugin provider overrides and launch", () => {
       manager.destroy();
     }
   });
+
+  test("supports a derived provider extending a plugin provider across startup, env discovery, and retirement", async () => {
+    const { registration: base } = provider();
+    const antigravityRegistration: ProviderRegistration = {
+      ...base,
+      id: "antigravity",
+      label: "Antigravity",
+    };
+    const warnings: string[] = [];
+    const logger = pino(
+      { level: "warn" },
+      {
+        write(line: string) {
+          warnings.push(line);
+        },
+      },
+    );
+    const manager = new ProviderSnapshotManager({
+      logger,
+      providerOverrides: {
+        antigravity: {
+          label: "Antigravity (franz@bett.ag)",
+          command: [process.execPath, "default.js"],
+          env: { PLUGIN_LOGIN: "yes" },
+        },
+        "antigravity-billing": {
+          extends: "antigravity",
+          label: "Antigravity (billing@bett.ag)",
+          command: [process.execPath, "--gemini_dir=/tmp/gemini-billing", "acp"],
+          env: {
+            PLUGIN_LOGIN: "yes",
+            AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+            ANTIGRAVITY_HOME: "/tmp/gemini-billing/antigravity-cli",
+          },
+        },
+      },
+    });
+    try {
+      expect(manager.hasProvider("antigravity-billing")).toBe(false);
+      expect(warnings).toEqual([]);
+      manager.replacePluginProviders([antigravityRegistration]);
+      manager.settlePluginProviders();
+      expect(warnings).toEqual([]);
+      expect(manager.hasProvider("antigravity-billing")).toBe(true);
+      expect(manager.getProviderLabel("antigravity-billing")).toBe("Antigravity (billing@bett.ag)");
+      expect(
+        manager
+          .listProviderEnvironments()
+          .find((entry) => entry.configuredProviderId === "antigravity-billing"),
+      ).toMatchObject({
+        provider: "antigravity",
+        configuredProviderId: "antigravity-billing",
+        label: "Antigravity (billing@bett.ag)",
+        configuredEnvKeys: ["PLUGIN_LOGIN", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "ANTIGRAVITY_HOME"],
+        env: expect.objectContaining({
+          AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+          ANTIGRAVITY_HOME: "/tmp/gemini-billing/antigravity-cli",
+        }),
+      });
+      expect(
+        await manager.getProvider({ provider: "antigravity-billing", wait: true }),
+      ).toMatchObject({
+        status: "ready",
+      });
+      const retired = manager.replacePluginProviders([]);
+      expect(manager.hasProvider("antigravity")).toBe(false);
+      expect(manager.hasProvider("antigravity-billing")).toBe(false);
+      expect(new Set(retired.retiredProviders)).toEqual(
+        new Set(["antigravity", "antigravity-billing"]),
+      );
+    } finally {
+      await manager.shutdown();
+      manager.destroy();
+    }
+  });
+
+  test("warns once when a derived provider extends a plugin provider that never registers", async () => {
+    const warnings: string[] = [];
+    const logger = pino(
+      { level: "warn" },
+      {
+        write(line: string) {
+          warnings.push(line);
+        },
+      },
+    );
+    const manager = new ProviderSnapshotManager({
+      logger,
+      providerOverrides: {
+        "hermes-billing": {
+          extends: "hermes",
+          label: "Hermes (Billing)",
+        },
+      },
+    });
+    try {
+      expect(warnings).toEqual([]);
+      manager.settlePluginProviders();
+      manager.settlePluginProviders();
+      expect(warnings).toHaveLength(1);
+      expect(JSON.parse(warnings[0]!)).toMatchObject({
+        provider: "hermes-billing",
+        extends: "hermes",
+        msg: "Derived provider extends no registered provider",
+      });
+    } finally {
+      await manager.shutdown();
+      manager.destroy();
+    }
+  });
 });
 
 test("model overrides preserve negotiated plugin capabilities and connection shutdown", async () => {

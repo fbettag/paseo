@@ -576,7 +576,13 @@ export class ProviderSnapshotManager {
   private warnUnknownProviderOverrides(): void {
     if (!this.pluginProvidersSettled) return;
     for (const [provider, override] of Object.entries(this.providerOverrides ?? {})) {
-      if (!override.extends && !this.generation.definitions[provider]) {
+      if (this.generation.definitions[provider]) continue;
+      if (override.extends) {
+        this.logger.warn(
+          { provider, extends: override.extends },
+          "Derived provider extends no registered provider",
+        );
+      } else {
         this.logger.warn({ provider }, "Provider override matches no registered provider");
       }
     }
@@ -591,24 +597,35 @@ export class ProviderSnapshotManager {
       }
     }
     const previousPlugins = this.pluginProviders.definitions();
+    const previousDefinitions = this.generation.definitions;
     const clients = { ...this.providerClients };
     // Materialize fallible installed clients before retiring any plugin runtime.
     this.createAgentManagerState(this.generation.definitions, clients);
     this.pluginProviders.replace(registrations);
     const plugins = this.pluginProviders.definitions();
-    const retiredProviders = Object.keys(previousPlugins).filter(
-      (provider) =>
-        previousPlugins[provider] !== plugins[provider] &&
-        !this.providerOverrides?.[provider]?.extends,
+    const retiredPluginProviders = new Set(
+      Object.keys(previousPlugins).filter(
+        (provider) =>
+          previousPlugins[provider] !== plugins[provider] &&
+          !this.providerOverrides?.[provider]?.extends,
+      ),
     );
     const definitions = this.buildRegistry(this.runtimeSettings, this.providerOverrides);
+    const retiredProviders = [
+      ...retiredPluginProviders,
+      ...Object.keys(previousDefinitions).filter((provider) => {
+        const base = previousDefinitions[provider]?.derivedFromProviderId;
+        return base != null && retiredPluginProviders.has(base) && !definitions[provider];
+      }),
+    ];
     const changed = new Set<AgentProvider>();
     for (const provider of new Set([...this.generation.order, ...Object.keys(definitions)])) {
       const before = this.generation.definitions[provider];
       const after = definitions[provider];
       const registrationChanged =
-        previousPlugins[provider] !== plugins[provider] &&
-        !this.providerOverrides?.[provider]?.extends;
+        retiredPluginProviders.has(provider) ||
+        (before?.derivedFromProviderId != null &&
+          retiredPluginProviders.has(before.derivedFromProviderId));
       if (
         registrationChanged ||
         !before ||
@@ -1085,6 +1102,7 @@ export class ProviderSnapshotManager {
       managedProcesses: this.managedProcesses,
       openCodeBridge: this.openCodeBridge,
       isDev: this.isDev,
+      allowUnregisteredPluginExtends: true,
     });
 
     for (const [provider, client] of Object.entries(this.extraClients) as Array<

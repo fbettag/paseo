@@ -1,5 +1,6 @@
 import type { Logger } from "pino";
 import type { ProviderOptions, ToolPolicy } from "@getpaseo/protocol/agent-types";
+import { BUNDLED_PLUGIN_PROVIDER_IDS } from "@getpaseo/protocol/provider-config";
 
 import type {
   AgentClient,
@@ -68,7 +69,10 @@ export { AGENT_PROVIDER_DEFINITIONS, getAgentProviderDefinition };
 
 export interface ProviderDefinition extends AgentProviderDefinition {
   /** Effective inputs after overrides and inheritance; plugin registrations are owned separately. */
-  configuration: Omit<ResolvedProvider, "createBaseClient" | "contract"> | null;
+  configuration: Omit<
+    ResolvedProvider,
+    "createBaseClient" | "createClientFactory" | "contract"
+  > | null;
   iconSvg?: string;
   enabled: boolean;
   /**
@@ -127,6 +131,7 @@ export interface BuildProviderRegistryOptions {
   isDev?: boolean;
   ompRuntime?: OmpRuntime;
   openCodeBridge?: OpenCodeBridge;
+  allowUnregisteredPluginExtends?: boolean;
 }
 
 interface ProviderClientFactoryOptions extends Pick<
@@ -767,7 +772,13 @@ function createRegistryEntry(
     return { discovered: true, catalog };
   };
 
-  const { createBaseClient: _createBaseClient, contract: _contract, ...configuration } = resolved;
+  // The factory is a fresh closure per registry build; configuration compares by value.
+  const {
+    createBaseClient: _createBaseClient,
+    createClientFactory: _createClientFactory,
+    contract: _contract,
+    ...configuration
+  } = resolved;
   return {
     ...resolved.definition,
     catalogRefresh:
@@ -890,7 +901,10 @@ function buildResolvedBuiltinProviders(
 function addDerivedProviders(
   resolvedProviders: Map<string, ResolvedProvider>,
   providerOverrides: Record<string, ProviderOverride>,
-  options: Pick<BuildProviderRegistryOptions, "managedProcesses" | "openCodeBridge">,
+  options: Pick<
+    BuildProviderRegistryOptions,
+    "managedProcesses" | "openCodeBridge" | "allowUnregisteredPluginExtends"
+  >,
 ): void {
   for (const [providerId, override] of Object.entries(providerOverrides)) {
     if (resolvedProviders.has(providerId) || BUILTIN_PROVIDER_IDS.includes(providerId)) {
@@ -961,6 +975,13 @@ function addDerivedProviders(
     const baseProviderId = override.extends;
     const baseProvider = resolvedProviders.get(baseProviderId);
     if (!baseProvider) {
+      // A bundled plugin registers after the daemon builds its first registry.
+      if (
+        options.allowUnregisteredPluginExtends &&
+        (BUNDLED_PLUGIN_PROVIDER_IDS as readonly string[]).includes(baseProviderId)
+      ) {
+        continue;
+      }
       throw new Error(
         `Custom provider '${providerId}' extends unknown provider '${baseProviderId}'`,
       );
@@ -1042,10 +1063,7 @@ export function buildProviderRegistry(
       }),
     );
   }
-  addDerivedProviders(resolvedProviders, providerOverrides, {
-    managedProcesses: options?.managedProcesses,
-    openCodeBridge: options?.openCodeBridge,
-  });
+  addDerivedProviders(resolvedProviders, providerOverrides, options ?? {});
 
   return Object.fromEntries(
     [...resolvedProviders.entries()].map(([provider, resolved]) => [

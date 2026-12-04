@@ -495,6 +495,25 @@ describe("provider overrides (new format)", () => {
     expect(result.success).toBe(false);
   });
 
+  test("extends bundled plugin provider → accepted", () => {
+    const parsed = PersistedConfigSchema.parse({
+      agents: {
+        providers: {
+          "antigravity-billing": {
+            extends: "antigravity",
+            label: "Antigravity (billing@bett.ag)",
+            command: ["/usr/local/bin/agy", "--gemini_dir=/tmp/gemini-billing", "acp"],
+          },
+        },
+      },
+    });
+
+    expect(parsed.agents?.providers?.["antigravity-billing"]).toMatchObject({
+      extends: "antigravity",
+      label: "Antigravity (billing@bett.ag)",
+    });
+  });
+
   test("invalid provider ID format → error", () => {
     const result = PersistedConfigSchema.safeParse({
       agents: {
