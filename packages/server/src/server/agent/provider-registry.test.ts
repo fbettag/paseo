@@ -1850,3 +1850,65 @@ describe("fetchCatalog", () => {
     expect(catalog.modes.map((mode) => mode.id)).toEqual(["ask"]);
   });
 });
+
+test("new provider extending a plugin provider inherits its factory, icon, and merges runtime settings", () => {
+  const createClientCalls: Array<unknown> = [];
+  const registry = buildProviderRegistry(logger, {
+    pluginProviders: {
+      antigravity: {
+        id: "antigravity",
+        label: "Antigravity",
+        description: "Antigravity CLI on your host",
+        iconSvg: "<svg>agy</svg>",
+        defaultModeId: "full-access",
+        modes: [],
+        supportsExactMcpPreapproval: true,
+        supportsLaunchWrap: false,
+        createClient: (_clientLogger, runtimeSettings) => {
+          createClientCalls.push(runtimeSettings);
+          return {
+            provider: "antigravity",
+            capabilities: {},
+            isAvailable: async () => true,
+            fetchCatalog: async () => ({ models: [], modes: [] }),
+          } as unknown as AgentClient;
+        },
+      },
+    },
+    providerOverrides: {
+      antigravity: {
+        label: "Antigravity (franz@bett.ag)",
+        command: ["/usr/local/bin/agy", "acp"],
+      },
+      "antigravity-billing": {
+        extends: "antigravity",
+        label: "Antigravity (billing@bett.ag)",
+        command: ["/usr/local/bin/agy", "--gemini_dir=/tmp/gemini-billing", "acp"],
+        env: {
+          AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+          ANTIGRAVITY_HOME: "/tmp/gemini-billing/antigravity-cli",
+        },
+      },
+    },
+  });
+
+  const derived = registry["antigravity-billing"];
+  expect(derived).toBeDefined();
+  expect(derived.label).toBe("Antigravity (billing@bett.ag)");
+  expect(derived.derivedFromProviderId).toBe("antigravity");
+  expect(derived.iconSvg).toBe("<svg>agy</svg>");
+
+  const client = derived.createClient(logger);
+  expect(client.provider).toBe("antigravity-billing");
+  expect(createClientCalls.at(-1)).toEqual({
+    command: {
+      mode: "replace",
+      argv: ["/usr/local/bin/agy", "--gemini_dir=/tmp/gemini-billing", "acp"],
+    },
+    env: {
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+      ANTIGRAVITY_HOME: "/tmp/gemini-billing/antigravity-cli",
+    },
+    disallowedTools: undefined,
+  });
+});

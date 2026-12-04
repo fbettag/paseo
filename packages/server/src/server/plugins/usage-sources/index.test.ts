@@ -2325,3 +2325,71 @@ test("#11529: selectProviderUsageEnv keeps stock binaries with harmless flags an
   expect(SERVER_CLAUDE_ISOLATING_FLAGS).toEqual(PLUGIN_CLAUDE_ISOLATING_FLAGS);
   expect(SERVER_CODEX_ISOLATING_FLAGS).toEqual(PLUGIN_CODEX_ISOLATING_FLAGS);
 });
+
+test("configured plugin provider environments forward ANTIGRAVITY_HOME and resolved launch to usage discovery", async () => {
+  const seenScopes: unknown[] = [];
+  const resolveLaunchCalls: string[] = [];
+  const billingLaunch = {
+    command: "/usr/local/bin/agy",
+    args: ["--gemini_dir=/tmp/gemini-billing", "acp"],
+    env: {
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+      ANTIGRAVITY_HOME: "/tmp/gemini-billing/antigravity-cli",
+    },
+    resolved: true as const,
+  };
+  const registry = new UsageSourceRegistry(Date.now, 300_000, undefined, {
+    hasAgent: () => false,
+    usageSession: () => null,
+    providerEnvironments: () => [
+      {
+        provider: "antigravity",
+        configuredProviderId: "antigravity-billing",
+        label: "Antigravity (billing@bett.ag)",
+        env: {
+          AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+          ANTIGRAVITY_HOME: "/tmp/gemini-billing/antigravity-cli",
+        },
+        configuredEnvKeys: ["AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "ANTIGRAVITY_HOME"],
+        launch: { command: billingLaunch.command, args: billingLaunch.args },
+      },
+    ],
+    resolveLaunch: async (provider) => {
+      resolveLaunchCalls.push(provider);
+      return provider === "antigravity-billing" ? billingLaunch : undefined;
+    },
+  });
+  registry.register({
+    id: "antigravity",
+    label: "Antigravity",
+    providers: ["antigravity"],
+    refresh: "manual",
+    discover: async (scope) => {
+      seenScopes.push(scope);
+      return scope.kind === "session" && scope.launch
+        ? [{ key: "billing-key", input: { launch: "billing" } }]
+        : [];
+    },
+    fetch: async () => ({ status: "available", windows: [] }),
+  });
+
+  const reports = await registry.listReports();
+  expect(resolveLaunchCalls).toEqual(["antigravity-billing"]);
+  expect(seenScopes).toEqual([
+    { kind: "global" },
+    {
+      kind: "session",
+      provider: "antigravity",
+      env: { ANTIGRAVITY_HOME: "/tmp/gemini-billing/antigravity-cli" },
+      launch: billingLaunch,
+    },
+  ]);
+  expect(reports).toMatchObject([
+    {
+      id: "antigravity:billing-key",
+      sourceId: "antigravity",
+      refresh: "manual",
+      report: { status: "not_fetched" },
+    },
+  ]);
+});

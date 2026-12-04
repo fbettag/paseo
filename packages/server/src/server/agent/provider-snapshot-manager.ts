@@ -532,6 +532,7 @@ export class ProviderSnapshotManager {
       return [
         {
           provider: baseProvider,
+          configuredProviderId: provider,
           label: definition.label,
           env,
           configuredEnvKeys: Object.keys(runtimeSettings.env),

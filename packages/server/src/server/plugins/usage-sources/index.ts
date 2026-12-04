@@ -272,10 +272,11 @@ export class UsageSourceRegistry {
     );
   }
 
-  private configuredProviderScopes(): DiscoverOptions[] {
+  private async configuredProviderScopes(): Promise<DiscoverOptions[]> {
     const scopes: DiscoverOptions[] = [];
     for (const {
       provider,
+      configuredProviderId,
       label,
       env,
       configuredEnvKeys,
@@ -283,8 +284,16 @@ export class UsageSourceRegistry {
     } of this.agents.providerEnvironments?.() ?? []) {
       const sanitizedEnv = selectProviderUsageEnv({ provider, env, configuredEnvKeys, launch });
       if (!sanitizedEnv) continue;
+      const resolvedLaunch = configuredProviderId
+        ? await this.agents.resolveLaunch?.(configuredProviderId)
+        : undefined;
       scopes.push({
-        scope: { kind: "session", provider, env: sanitizedEnv },
+        scope: {
+          kind: "session",
+          provider,
+          env: sanitizedEnv,
+          ...(resolvedLaunch ? { launch: resolvedLaunch } : {}),
+        },
         matchProvider: provider,
         harness: label,
       });
@@ -299,7 +308,7 @@ export class UsageSourceRegistry {
     // declared `providers` includes that provider's base ID and carry ONLY allowlisted locator vars.
     const scopes: DiscoverOptions[] = [
       { scope: { kind: "global" } },
-      ...this.configuredProviderScopes(),
+      ...(await this.configuredProviderScopes()),
     ];
     // Each launch environment is discovered once, under the first provider that uses it,
     // and keeps its own last result across transient discovery failures.
